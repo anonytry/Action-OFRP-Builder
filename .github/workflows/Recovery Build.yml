@@ -69,7 +69,7 @@ jobs:
       TZ: Asia/Kolkata
       USE_CCACHE: "1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content
 
     steps:
@@ -168,8 +168,10 @@ jobs:
       run: |
         cd ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/bootable/recovery
         RECOVERY_COMMIT=$(git rev-parse --short=7 HEAD)
+        FOX_CURRENT_DEV_STR=$(git log -1 --format='%ad (%h)' --date=short)
         echo "RECOVERY_COMMIT=$RECOVERY_COMMIT" >> $GITHUB_OUTPUT
-        echo "Latest bootable/recovery commit: $RECOVERY_COMMIT"
+        echo "FOX_CURRENT_DEV_STR=$FOX_CURRENT_DEV_STR" >> $GITHUB_ENV
+        echo "Latest bootable/recovery commit: $RECOVERY_COMMIT ($FOX_CURRENT_DEV_STR)"
         /tmp/send_msg.sh "🔁 bootable/recovery: [${RECOVERY_COMMIT}](https://gitlab.com/OrangeFox/bootable/Recovery/tree/${RECOVERY_COMMIT})"
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
@@ -190,10 +192,18 @@ jobs:
         /tmp/send_msg.sh "🌲 Device tree: [${LATEST_COMMIT}](${{ env.DEVICE_TREE_URL }}/tree/$LATEST_COMMIT)"
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Free .repo packfiles and disable systemd-oomd
+      run: |
+        # Prevent systemd-oomd from sending SIGTERM under swap/Soong load
+        sudo systemctl stop systemd-oomd 2>/dev/null || true
+        WS_ROOT="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}"
+        rm -rf "$WS_ROOT/.repo"
+        find "$WS_ROOT" -maxdepth 4 -name .git -xtype l -delete 2>/dev/null || true
+
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
-        swap-size-gb: 12
+        swap-size-gb: 8
 
     - name: Configure build output directory
       run: |
@@ -236,8 +246,8 @@ jobs:
 
         # Limit Go memory pressure during Soong bootstrap
         export GOGC=40
-        export GOMEMLIMIT=11GiB
-        export GOMAXPROCS=2
+        export GOMEMLIMIT=9GiB
+        export GOMAXPROCS=3
 
         if command -v ccache >/dev/null 2>&1; then
           export USE_CCACHE=1
