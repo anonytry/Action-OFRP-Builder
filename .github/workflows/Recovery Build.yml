@@ -106,6 +106,9 @@ jobs:
         /tmp/send_msg.sh "🧩 Preparing build environment..."
         curl -fL -O "https://gitlab.com/OrangeFox/misc/scripts/-/raw/master/setup/android_build_env.sh"
         sudo bash android_build_env.sh
+        rm -f android_build_env.sh
+        sudo apt-get clean
+        sudo rm -rf /var/lib/apt/lists/*
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
     - name: Restore compiler cache
@@ -126,9 +129,20 @@ jobs:
       run: |
         /tmp/send_msg.sh "🌐 Syncing OrangeFox sources..."
         cd ${{ steps.pwd.outputs.workspace-folder }}
-        git clone --depth=1 ${{ env.SYNC_URL }}
+        git clone --depth=1 ${{ env.SYNC_URL }} sync
         cd sync
-        ./orangefox_sync.sh --branch ${{ env.MANIFEST_BRANCH }} --path ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}
+        for attempt in 1 2 3; do
+          if ./orangefox_sync.sh --branch ${{ env.MANIFEST_BRANCH }} --path "${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}"; then
+            break
+          fi
+          if [ "$attempt" = 3 ]; then
+            exit 1
+          fi
+          echo "Sync attempt $attempt failed; retrying in 30s..."
+          sleep 30
+        done
+        cd ..
+        rm -rf sync
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
     - name: Get latest bootable/recovery commit
