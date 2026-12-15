@@ -123,7 +123,9 @@ jobs:
       uses: actions/setup-java@v6
       with:
         distribution: 'zulu'
-        java-version: '11'
+        java-version: |
+          17
+          8
 
     - name: Sync OrangeFox sources and minimal manifest
       run: |
@@ -150,6 +152,16 @@ jobs:
         f="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/bootable/recovery/data.cpp"
         sed -i 's#mPersist.SetValue(TW_UNMOUNT_VENDOR, "1");#mPersist.SetValue(TW_UNMOUNT_VENDOR, "0");#' "$f"
         grep -n 'mPersist.SetValue(TW_UNMOUNT_VENDOR, "0");' "$f"
+
+    - name: Prefer the classic zip signer
+      run: |
+        # zipsigner-3.0.jar can emit zips whose recovery.img fails to inflate;
+        # disabling it falls back to classic signapk + zipadjust + minsignapk.
+        SIG="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/vendor/recovery/signature"
+        if [ -f "$SIG/zipsigner-3.0.jar" ]; then
+          mv "$SIG/zipsigner-3.0.jar" "$SIG/zipsigner-3.0.jar.disabled"
+          echo "disabled zipsigner-3.0.jar, falling back to signapk + zipadjust"
+        fi
 
     - name: Get latest bootable/recovery commit
       id: recovery_commit
@@ -237,6 +249,9 @@ jobs:
 
         set -e
 
+        # OrangeFox needs Java 8 for classic zip signing
+        export FOX_JAVA8_PATH="$JAVA_HOME_8_X64/bin/java"
+
         if [[ "${{ env.MANIFEST_BRANCH }}" == "16.0" ]]; then
           lunch fox_${{ env.DEVICE_NAME }}-bp2a-eng
         else
@@ -248,6 +263,25 @@ jobs:
           exit 1
         fi
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+    - name: Verify the flashable zip
+      run: |
+        set +e
+        D="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}"
+        rc=0
+        shopt -s nullglob
+        for z in "$D"/OrangeFox-*.zip; do
+          echo "### $(basename "$z"): $(stat -c%s "$z") bytes"
+          if unzip -t "$z" > /tmp/zt.log 2>&1; then
+            echo "### zip integrity: OK"
+          else
+            echo "### zip integrity: CORRUPT"
+            tail -30 /tmp/zt.log
+            rc=1
+          fi
+          ( cd "$(dirname "$z")" && md5sum "$(basename "$z")" | tee "$(basename "$z").md5" )
+        done
+        [ $rc -eq 0 ] || { /tmp/send_msg.sh "❌ Flashable zip failed \`unzip -t\`"; exit 1; }
 
     - name: Show compiler cache statistics
       run: |
@@ -287,8 +321,8 @@ jobs:
         files: |
           ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.img
           ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.zip
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/${{ env.BUILD_TARGET }}.img
-        fail_on_unmatched_files: true
+          ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.zip.md5
+        fail_on_unmatched_files: false
         name: ${{ env.DEVICE_NAME }}-${{ env.DEVICE_TREE_BRANCH }}-${{ steps.devtree_commit.outputs.LATEST_COMMIT }}
         tag_name: ${{ github.run_id }}
         body: |
