@@ -4,46 +4,39 @@ on:
   workflow_dispatch:
     inputs:
       manifest_version:
-        description: "Select OrangeFox Manifest version"
+        description: "OrangeFox manifest branch"
         required: true
         type: choice
         default: "16.0"
         options:
-          - "14.1"
+          - "12.1"
           - "16.0"
 
       device_tree_url:
-        description: "Select Device Tree repository"
+        description: "Device tree repository URL"
         required: true
-        type: choice
-        default: https://github.com/AzzyC/ofox_device_xiaomi_peridot
-        options:
-          - https://github.com/AzzyC/ofox_device_xiaomi_peridot
-          - https://gitlab.com/OrangeFox/device/peridot_new
+        type: string
+        default: https://github.com/anonytry/recovery_sky
 
       device_tree_branch:
-        description: "Select Device Tree branch"
-        required: true
-        default: "fox_16.0"
-        type: choice
-        options:
-          - "fox_14.1"
-          - "auto-dfe"
-          - "fox_16.0"
+        description: "Device tree branch"
+        required: false
+        type: string
+        default: fox
 
       build_type:
-        description: "Select OrangeFox Build Type"
+        description: "OrangeFox build type override (Default keeps device tree value)"
         required: true
         type: choice
-        default: None
+        default: Default
         options:
-          - None
+          - Default
           - Stable
           - Beta
           - Alpha
 
       maintainer_patch_version:
-        description: "Input maintainer patch version (for Stable build)"
+        description: "Maintainer patch version (optional, whole number)"
         required: false
         type: string
         default: ""
@@ -69,11 +62,11 @@ jobs:
       MANIFEST_BRANCH: ${{ inputs.manifest_version }}
       DEVICE_TREE_URL: ${{ inputs.device_tree_url }}
       DEVICE_TREE_BRANCH: ${{ inputs.device_tree_branch }}
-      DEVICE_PATH: device/xiaomi/peridot
-      DEVICE_NAME: peridot
+      DEVICE_PATH: device/xiaomi/sky
+      DEVICE_NAME: sky
       BUILD_TARGET: recovery
       TELEGRAM_CHAT_ID: ${{ inputs.notification_mode == 'quiet' && '-1002917930475' || '-1001480977582' }}
-      TZ: Europe/London
+      TZ: Asia/Kolkata
       USE_CCACHE: "1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 4G
@@ -120,7 +113,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ env.CCACHE_DIR }}
-        key: ${{ env.MANIFEST_BRANCH }}-peridot-ccache
+        key: ${{ env.MANIFEST_BRANCH }}-${{ env.DEVICE_NAME }}-ccache
       continue-on-error: true
 
     - name: Install OpenJDK
@@ -214,27 +207,20 @@ jobs:
           unset USE_CCACHE CCACHE_EXEC
         fi
 
-        if [[ "${{ inputs.build_type }}" == "None" ]]; then
-          unset FOX_BUILD_TYPE
-        else
+        if [[ "${{ inputs.build_type }}" != "Default" ]]; then
           export FOX_BUILD_TYPE="${{ inputs.build_type }}"
         fi
 
-        if [[ "${{ inputs.build_type }}" == "Stable" ]]; then
-          if [[ -z "${{ inputs.maintainer_patch_version }}" ]]; then
-            echo "::error::Stable builds require a maintainer patch version."
-            exit 1
-          fi
-
+        if [[ -n "${{ inputs.maintainer_patch_version }}" ]]; then
           export FOX_MAINTAINER_PATCH_VERSION="${{ inputs.maintainer_patch_version }}"
         fi
 
         set -e
 
-        if [[ "${{ env.MANIFEST_BRANCH }}" == *"14.1"* ]]; then
-          lunch twrp_${{ env.DEVICE_NAME }}-ap2a-eng
-        elif [[ "${{ env.MANIFEST_BRANCH }}" == *"16.0"* ]]; then
-          lunch twrp_${{ env.DEVICE_NAME }}-bp2a-eng
+        if [[ "${{ env.MANIFEST_BRANCH }}" == "16.0" ]]; then
+          lunch fox_${{ env.DEVICE_NAME }}-bp2a-eng
+        else
+          lunch fox_${{ env.DEVICE_NAME }}-eng
         fi
 
         if ! mka adbd ${{ env.BUILD_TARGET }}image -j$(nproc --all); then
@@ -272,7 +258,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: ${{ env.CCACHE_DIR }}
-        key: ${{ env.MANIFEST_BRANCH }}-peridot-ccache
+        key: ${{ env.MANIFEST_BRANCH }}-${{ env.DEVICE_NAME }}-ccache
       continue-on-error: true
 
     - name: Upload to Release

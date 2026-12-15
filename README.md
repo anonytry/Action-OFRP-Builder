@@ -1,60 +1,29 @@
-# Build Recovery using Github Actions
+# Action-OFRP-Builder (sky)
 
-- Support OrangeFox, [TWRP](https://github.com/azwhikaru/Action-TWRP-Builder) is here
-- [中文说明](./README_CN.md)
+Builds OrangeFox recovery images and flashable zips for Xiaomi `sky` (`fox_12.1` and `fox_16.0`) via GitHub Actions.
 
----
+## Inputs
 
-## Thanks to
-- All contributors
+| Input | Default | Description |
+| --- | --- | --- |
+| `manifest_version` | `16.0` | OrangeFox manifest branch (`12.1` or `16.0`) |
+| `device_tree_url` | `https://github.com/anonytry/recovery_sky` | Device tree repository URL |
+| `device_tree_branch` | `fox` | Branch to clone |
+| `build_type` | `Default` | Optional `FOX_BUILD_TYPE` override (`Default`, `Stable`, `Beta`, `Alpha`) |
+| `maintainer_patch_version` | `""` | Optional integer `FOX_MAINTAINER_PATCH_VERSION` |
+| `notification_mode` | `quiet` | Telegram notification group (`quiet` or `loud`) |
 
----
+## Device Settings
 
-## Release Notes
-```
-= 2023/04/20
-- The first available version is submitted.
-```
+- `DEVICE_PATH`: `device/xiaomi/sky`
+- `DEVICE_NAME`: `sky`
+- `lunch` target: `fox_sky-eng` (`12.1`) / `fox_sky-bp2a-eng` (`16.0`)
+- `TZ`: `Asia/Kolkata`
 
------
+## Running a Build
 
-## Parameter Description
+Go to **Actions -> Recovery Build -> Run workflow**, verify inputs, and start. Artifacts (`OrangeFox-R*.img`, `OrangeFox-R*.zip`, `.md5`) are published to GitHub Releases.
 
-| Name | Description | Example |
-| ------------ | -------------------- | ------------ |
-| `SYNC_URL` | Script specified by OrangeFox | https://gitlab.com/OrangeFox/sync.git |
-| `MANIFEST_BRANCH` | Source branch | 12.1                                                         |
-| `DEVICE_TREE_URL` | Device address | https://github.com/OrangeFoxRecovery/device_xiaomi_laurel_sprout |
-| `DEVICE_TREE_BRANCH` | Device branch | fox_12.1 |
-| `DEVICE_PATH` | Device location | device/xiaomi/laurel_sprout |
-| `COMMON_TREE_URL` | Common tree address |  |
-| `COMMON_PATH` | Common tree location |  |
-| `DEVICE_NAME` | Model name | laurel_sprout |
-| `MAKEFILE_NAME` | Makefile name | twrp_laurel_sprout |
-| `BUILD_TARGET` | Build Target Partition (boot/recovery/vendorboot) | recovery |
+## Disk Space Notes
 
------
-
-## How to use
-```
-For example, your username is: JohnSmith
-```
-#### 1. Click 'Fork' in the upper right corner of this repository
-![image](https://user-images.githubusercontent.com/37921907/177914706-c92476c5-7e14-4fb3-be94-0c8a11dae874.png)
-#### 2. After waiting for the automatic redirection, you will see your own username
-![image](https://user-images.githubusercontent.com/37921907/177915106-5bde6fc9-303c-479e-b290-22b48efd1e4e.png)
------
-
-## Building the Recovery
-#### 9. Click 'Actions-Recovery Build'
-![image](https://user-images.githubusercontent.com/37921907/177915304-8731ed80-1d49-48c9-9848-70d0ac8f2720.png)
-#### 10. Click 'Run workflow' and fill in according to the above 'parameter description'
-![image](https://user-images.githubusercontent.com/37921907/177915346-71c29149-78fb-4a00-996f-5d84ffc9eb8c.png)
-#### 11. After filling in, click 'Run workflow' to start running
-
------
-
-## Compilation results
-Can be downloaded at [Release](../../releases)
-
-File not being uploaded to Release? Please check the step 'Check the output directory before uploading' and check the file name
+OrangeFox `fox_12.1` requires ~45 GB while `fox_16.0` can exceed 85 GB across sync and build outputs. The workflow enables `ccache`, offloads `OUT_DIR` to `/mnt` when available on a separate volume, and caps `16.0` parallelism to keep standard runners within memory and disk limits.
