@@ -145,6 +145,12 @@ jobs:
         rm -rf sync
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Default "unmount vendor" to off
+      run: |
+        f="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/bootable/recovery/data.cpp"
+        sed -i 's#mPersist.SetValue(TW_UNMOUNT_VENDOR, "1");#mPersist.SetValue(TW_UNMOUNT_VENDOR, "0");#' "$f"
+        grep -n 'mPersist.SetValue(TW_UNMOUNT_VENDOR, "0");' "$f"
+
     - name: Get latest bootable/recovery commit
       id: recovery_commit
       run: |
