@@ -69,7 +69,7 @@ jobs:
       TZ: Asia/Kolkata
       USE_CCACHE: "1"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 4G
+      CCACHE_MAXSIZE: 2G
       CCACHE_COMPILERCHECK: content
 
     steps:
@@ -193,7 +193,24 @@ jobs:
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
-        swap-size-gb: 30
+        swap-size-gb: 12
+
+    - name: Configure build output directory
+      run: |
+        WS_ROOT="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}"
+        ROOT_DEV=$(df -P "$WS_ROOT" | awk 'NR==2{print $1}')
+        MNT_DEV=$(df -P /mnt 2>/dev/null | awk 'NR==2{print $1}')
+        MNT_AVAIL_KB=$(df -Pk /mnt 2>/dev/null | awk 'NR==2{print $4}')
+        if [ -n "$MNT_DEV" ] && [ "$MNT_DEV" != "$ROOT_DEV" ] && [ "${MNT_AVAIL_KB:-0}" -ge 25000000 ]; then
+          sudo mkdir -p /mnt/fox_out
+          sudo chown "$(id -u):$(id -g)" /mnt/fox_out
+          echo "OUT_DIR=/mnt/fox_out" >> "$GITHUB_ENV"
+          echo "OUT_PRODUCT_DIR=/mnt/fox_out/target/product/${{ env.DEVICE_NAME }}" >> "$GITHUB_ENV"
+          echo "Offloaded OUT_DIR to /mnt/fox_out ($((MNT_AVAIL_KB / 1024 / 1024)) GB free)"
+        else
+          echo "OUT_PRODUCT_DIR=$WS_ROOT/out/target/product/${{ env.DEVICE_NAME }}" >> "$GITHUB_ENV"
+          echo "Using default in-tree out/"
+        fi
 
     - name: Show system resources
       run: |
@@ -258,7 +275,14 @@ jobs:
           lunch fox_${{ env.DEVICE_NAME }}-eng
         fi
 
-        if ! mka adbd ${{ env.BUILD_TARGET }}image -j$(nproc --all); then
+        JOBS=$(nproc --all)
+        if [[ "${{ env.MANIFEST_BRANCH }}" == "16.0" && "$JOBS" -gt 2 ]]; then
+          JOBS=2
+        fi
+        export CARGO_BUILD_JOBS="$JOBS"
+        echo "Building with -j$JOBS"
+
+        if ! mka adbd ${{ env.BUILD_TARGET }}image -j"$JOBS"; then
           /tmp/send_msg.sh "❌ Build failed for \`${{ env.DEVICE_NAME }}\` (\`${{ env.DEVICE_TREE_BRANCH }}\`)\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           exit 1
         fi
@@ -267,7 +291,7 @@ jobs:
     - name: Verify the flashable zip
       run: |
         set +e
-        D="${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}"
+        D="${{ env.OUT_PRODUCT_DIR }}"
         rc=0
         shopt -s nullglob
         for z in "$D"/OrangeFox-*.zip; do
@@ -319,9 +343,9 @@ jobs:
       uses: softprops/action-gh-release@v3
       with:
         files: |
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.img
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.zip
-          ${{ steps.pwd.outputs.workspace-folder }}/fox_${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/OrangeFox-R*.zip.md5
+          ${{ env.OUT_PRODUCT_DIR }}/OrangeFox-R*.img
+          ${{ env.OUT_PRODUCT_DIR }}/OrangeFox-R*.zip
+          ${{ env.OUT_PRODUCT_DIR }}/OrangeFox-R*.zip.md5
         fail_on_unmatched_files: false
         name: ${{ env.DEVICE_NAME }}-${{ env.DEVICE_TREE_BRANCH }}-${{ steps.devtree_commit.outputs.LATEST_COMMIT }}
         tag_name: ${{ github.run_id }}
